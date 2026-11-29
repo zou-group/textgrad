@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import List, Union
 from collections import defaultdict
+import warnings
 from textgrad.variable import Variable
 from textgrad import logger
 from textgrad.engine import EngineLM
@@ -8,7 +9,7 @@ from textgrad.config import validate_engine_or_get_default
 from .optimizer_prompts import construct_tgd_prompt, OPTIMIZER_SYSTEM_PROMPT, GRADIENT_TEMPLATE, GRADIENT_MULTIPART_TEMPLATE
 
 
-def get_gradient_and_context_text(variable) -> Union[str, List[Union[str, bytes]]]:
+def get_gradient_and_context_text(variable : Variable) -> Union[str, List[Union[str, bytes]]]:
     """For the variable, aggregates and returns 
     i. the gradients 
     ii. the context for which the gradients are computed.
@@ -69,6 +70,17 @@ class Optimizer(ABC):
         """
         for p in self.parameters:
             p.gradients = set()
+
+    def _has_gradient(self, parameter: Variable) -> bool:
+        """
+        Checks whether a parameter has non-empty gradients and warns if not.
+        """
+        if not parameter.gradients or not parameter.get_gradient_text().strip():
+            msg = f"Parameter ({parameter.get_role_description()}) has no gradients. Skipping update."
+            warnings.warn(msg, UserWarning, stacklevel=3)
+            logger.warning(msg)
+            return False
+        return True
 
     @abstractmethod
     def step(self):
@@ -174,6 +186,8 @@ class TextualGradientDescent(Optimizer):
             None
         """
         for parameter in self.parameters:
+            if not self._has_gradient(parameter):
+                continue
             prompt_update_parameter = self._update_prompt(parameter)
             new_text = self.engine(prompt_update_parameter, system_prompt=self.optimizer_system_prompt)
             logger.info(f"TextualGradientDescent optimizer response", extra={"optimizer.response": new_text})
@@ -265,6 +279,8 @@ class TextualGradientDescentwithMomentum(Optimizer):
         
     def step(self):
         for idx, parameter in enumerate(self.parameters):
+            if not self._has_gradient(parameter):
+                continue
             self._update_momentum_storage(parameter, momentum_storage_idx=idx)
             prompt_update_parameter = self._update_prompt(parameter, momentum_storage_idx=idx)
             new_text = self.engine(prompt_update_parameter, system_prompt=self.optimizer_system_prompt)
