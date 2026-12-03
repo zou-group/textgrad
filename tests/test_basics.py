@@ -4,7 +4,7 @@ from typing import Union, List
 import logging
 
 
-from textgrad import Variable, TextualGradientDescent, BlackboxLLM, sum
+from textgrad import Variable, TextualGradientDescent, BlackboxLLM, aggregate, sum
 from textgrad.engine.base import EngineLM
 from textgrad.engine.openai import ChatOpenAI
 from textgrad.autograd import LLMCall, FormattedLLMCall
@@ -167,6 +167,24 @@ def test_sum_function():
     assert "a combination of the following" in total.get_role_description()
     assert "role1" in total.get_role_description()
     assert "role2" in total.get_role_description()
+
+def test_aggregate_backpropagates_feedback_to_each_trainable_input(monkeypatch):
+    from textgrad.config import SingletonBackwardEngine
+
+    engine = DummyEngine()
+    monkeypatch.setattr(SingletonBackwardEngine(), "engine", engine)
+    rules = [Variable(name, role_description=name) for name in ("returns", "exchanges", "delivery")]
+    context = Variable("shop details", role_description="context", requires_grad=False)
+    policy = aggregate([*rules, context])
+
+    LLMCall(engine)(policy).backward()
+
+    for rule in rules:
+        assert len(rule.gradients) == 1
+        feedback = next(iter(rule.gradients))
+        assert "Hello World" in feedback.get_value()
+        assert feedback._reduce_meta == rule._reduce_meta == policy._reduce_meta
+    assert not context.gradients
 
 # Test LLMCall using the dummy engine
 def test_llmcall():
