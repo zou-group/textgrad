@@ -4,6 +4,7 @@ from textgrad.defaults import (SYSTEM_PROMPT_DEFAULT_ROLE,
 from textgrad.variable import Variable
 from textgrad.engine import EngineLM
 from textgrad.config import validate_engine_or_get_default
+import re
 from typing import List
 from .llm_backward_prompts import (
     EVALUATE_VARIABLE_INSTRUCTION,
@@ -225,6 +226,22 @@ class LLMCall(Function):
 
 
 
+def _format_fields(format_string: str, field_values: dict[str, str]) -> str:
+    """Fill declared fields and leave any other braces in the prompt untouched.
+
+    A prompt can contain literal braces, for example a JSON output schema. Those
+    must not be interpreted as format fields, so when str.format fails we only
+    substitute placeholders that match a declared field.
+    """
+    try:
+        return format_string.format(**field_values)
+    except (IndexError, KeyError, ValueError):
+        if not field_values:
+            return format_string
+        pattern = re.compile(r"\{(" + "|".join(re.escape(k) for k in field_values) + r")\}")
+        return pattern.sub(lambda match: str(field_values[match.group(1)]), format_string)
+
+
 class FormattedLLMCall(LLMCall):
     def __init__(self, 
                  engine: EngineLM, 
@@ -267,7 +284,7 @@ class FormattedLLMCall(LLMCall):
         input_variables = list(inputs.values())
         
         # Now format the string
-        formatted_input_string = self.format_string.format(**{k: inputs[k].value for k in inputs.keys()})
+        formatted_input_string = _format_fields(self.format_string, {k: inputs[k].value for k in inputs.keys()})
 
         # TODO: Should we allow default roles? It will make things less performant.
         system_prompt_value = self.system_prompt.value if self.system_prompt else None
