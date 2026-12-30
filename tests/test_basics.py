@@ -119,6 +119,31 @@ def test_get_engine():
         get_engine("gpt-4o", cache=True)
 
 
+def test_chat_external_client_forwards_extra_kwargs():
+    from types import SimpleNamespace
+    from textgrad.engine.local_model_openai_api import ChatExternalClient
+
+    recorded = {}
+
+    def create(**kwargs):
+        recorded.update(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))])
+
+    client = SimpleNamespace(
+        api_key="fake_key",
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create)),
+    )
+    engine = ChatExternalClient(client=client,
+                                model_string="test-model",
+                                extra_body={"enable_thinking": False})
+    engine.cache.clear()
+    output = engine.generate("hello")
+
+    assert output == "ok"
+    assert recorded["extra_body"] == {"enable_thinking": False}
+    assert recorded["model"] == "test-model"
+
+
 # Test importing main components from textgrad
 def test_import_main_components():
     from textgrad import Variable, TextualGradientDescent, EngineLM
