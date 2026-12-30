@@ -37,11 +37,13 @@ class BaseOpenAIEngine(EngineLM, CachedEngine):
         system_prompt: str,
         model_string: str,
         is_multimodal: bool = False,
+        extra_kwargs: dict = None,
     ):
         super().__init__(cache_path=cache_path)
         self.system_prompt = system_prompt
         self.model_string = model_string
         self.is_multimodal = is_multimodal
+        self.extra_kwargs = dict(extra_kwargs or {})
 
     @retry(wait=wait_random_exponential(min=1, max=5), stop=stop_after_attempt(5))
     def generate(
@@ -80,18 +82,22 @@ class BaseOpenAIEngine(EngineLM, CachedEngine):
         if cache_or_none is not None:
             return cache_or_none
 
+        request_kwargs = {
+            "frequency_penalty": 0,
+            "presence_penalty": 0,
+            "stop": None,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "top_p": top_p,
+        }
+        request_kwargs.update(self.extra_kwargs)
         response = self.client.chat.completions.create(
             model=self.model_string,
             messages=[
                 {"role": "system", "content": sys_prompt_arg},
                 {"role": "user", "content": prompt},
             ],
-            frequency_penalty=0,
-            presence_penalty=0,
-            stop=None,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            top_p=top_p,
+            **request_kwargs,
         )
 
         response = response.choices[0].message.content
@@ -139,15 +145,19 @@ class BaseOpenAIEngine(EngineLM, CachedEngine):
         if cache_or_none is not None:
             return cache_or_none
 
+        request_kwargs = {
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "top_p": top_p,
+        }
+        request_kwargs.update(self.extra_kwargs)
         response = self.client.chat.completions.create(
             model=self.model_string,
             messages=[
                 {"role": "system", "content": sys_prompt_arg},
                 {"role": "user", "content": formatted_content},
             ],
-            temperature=temperature,
-            max_tokens=max_tokens,
-            top_p=top_p,
+            **request_kwargs,
         )
 
         response_text = response.choices[0].message.content
@@ -172,7 +182,7 @@ class ChatOpenAI(BaseOpenAIEngine):
         root = platformdirs.user_cache_dir("textgrad")
         cache_path = os.path.join(root, f"cache_openai_{model_string}.db")
 
-        super().__init__(cache_path, system_prompt, model_string, is_multimodal)
+        super().__init__(cache_path, system_prompt, model_string, is_multimodal, extra_kwargs=kwargs)
 
         self.base_url = base_url
 
@@ -222,7 +232,7 @@ class AzureChatOpenAI(BaseOpenAIEngine):
             root, f"cache_azure_{model_string}.db"
         )  # Changed cache path to differentiate from OpenAI cache
 
-        super().__init__(cache_path, system_prompt, model_string, is_multimodal)
+        super().__init__(cache_path, system_prompt, model_string, is_multimodal, extra_kwargs=kwargs)
 
         api_version = os.getenv("AZURE_OPENAI_API_VERSION", "2023-07-01-preview")
         if os.getenv("AZURE_OPENAI_API_KEY") is None:
