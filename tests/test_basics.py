@@ -198,6 +198,20 @@ def test_formattedllmcall():
     assert output.get_role_description() == "test response"
 
 
+def test_formattedllmcall_literal_braces():
+    format_string = 'Question: {question}\nRespond in JSON: {"answer": "..."}'
+    fields = {"question": None}
+    formatted_llm_call = FormattedLLMCall(engine=IdempotentEngine(),
+                                          format_string=format_string,
+                                          fields=fields)
+    inputs = {"question": Variable("q", role_description="Question")}
+    output = formatted_llm_call(inputs)
+
+    assert isinstance(output, Variable)
+    assert output.get_value() == 'Question: q\nRespond in JSON: {"answer": "..."}'
+    assert inputs["question"] in output.predecessors
+
+
 def test_multimodal():
     from textgrad.autograd import MultimodalLLMCall, LLMCall
     from textgrad import Variable
